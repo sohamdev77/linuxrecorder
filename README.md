@@ -48,7 +48,30 @@ Its design separates responsibilities cleanly:
 
 ## C. Installation
 
-### Ubuntu / Debian
+### Quick Install as a Desktop App (Recommended)
+
+Install **Linux Recorder** directly from GitHub in one command (automatically installs the native desktop launcher, application icons, binary, and runtime dependencies):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sohamdev77/linuxrecorder/main/install.sh | bash
+```
+
+- **No-root / user-local desktop app install (`~/.local`):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/sohamdev77/linuxrecorder/main/install.sh | bash -s -- --user
+  ```
+- **Or download `.deb` / `.AppImage` / `.tar.gz` directly** from [GitHub Releases](https://github.com/sohamdev77/linuxrecorder/releases/latest) and install on Ubuntu/Debian with:
+  ```bash
+  sudo apt install ./linux-recorder_amd64.deb
+  ```
+- **Uninstall anytime:**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/sohamdev77/linuxrecorder/main/uninstall.sh | bash
+  ```
+
+### Building from Source — System Dependencies
+
+#### Ubuntu / Debian
 ```bash
 sudo apt-get update && sudo apt-get install -y \
   build-essential pkg-config curl \

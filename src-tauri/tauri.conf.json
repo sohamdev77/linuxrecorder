@@ -51,7 +51,11 @@
           "libgtk-3-0",
           "libpipewire-0.3-0",
           "libpulse0",
-          "xdg-desktop-portal"
+          "xdg-desktop-portal",
+          "gstreamer1.0-tools",
+          "gstreamer1.0-pipewire",
+          "gstreamer1.0-plugins-base",
+          "gstreamer1.0-plugins-good"
         ],
         "section": "video"
       },

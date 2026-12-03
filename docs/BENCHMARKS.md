@@ -25,3 +25,4 @@ Reproduce benchmarks locally with:
 chmod +x scripts/benchmark.sh
 ./scripts/benchmark.sh
 ```
+

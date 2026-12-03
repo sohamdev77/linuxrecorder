@@ -1,0 +1,71 @@
+name: Release Linux Recorder
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev \
+            libpipewire-0.3-dev libpulse-dev libdbus-1-dev libclang-dev patchelf \
+            ffmpeg gstreamer1.0-tools gstreamer1.0-pipewire \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            xdg-desktop-portal libfuse2t64
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build frontend and Tauri bundles
+        run: |
+          npm ci
+          npm run build
+          npx tauri build --bundles deb,appimage
+
+      - name: Package portable Linux tarball
+        run: |
+          mkdir -p dist-release/tarball
+          cp src-tauri/target/release/linux-recorder dist-release/tarball/linux-recorder
+          cp assets/icon-512.png dist-release/tarball/icon-512.png
+          cp assets/logo.svg dist-release/tarball/logo.svg
+          cp packaging/linux-recorder.desktop dist-release/tarball/linux-recorder.desktop
+          tar -czf dist-release/linux-recorder-linux-x86_64.tar.gz -C dist-release/tarball .
+
+          DEB_SRC="$(find src-tauri/target/release/bundle/deb -name '*.deb' | head -n 1)"
+          cp "$DEB_SRC" dist-release/linux-recorder_amd64.deb
+
+          APPIMG_SRC="$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -n 1 || true)"
+          if [ -n "$APPIMG_SRC" ]; then
+            cp "$APPIMG_SRC" dist-release/Linux-Recorder_amd64.AppImage
+          fi
+
+      - name: Create / Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-release/linux-recorder_amd64.deb
+            dist-release/linux-recorder-linux-x86_64.tar.gz
+            dist-release/Linux-Recorder_amd64.AppImage
+          generate_release_notes: true
+
