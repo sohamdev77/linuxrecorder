@@ -52,7 +52,6 @@ const EMPTY_PROJECT: EditorProject = {
 
 export function EditorPage() {
   const {
-    editorTargetPath,
     recordings,
     mediaServerPort,
     settings,
@@ -157,12 +156,24 @@ export function EditorPage() {
   };
 
   useEffect(() => {
-    if (editorTargetPath) {
-      loadVideoIntoProject(editorTargetPath, false);
+    if (!mediaServerPort) return;
+    const query = window.location.hash.split("?")[1] || "";
+    const params = new URLSearchParams(query);
+    const paramPath = params.get("path");
+    if (paramPath) {
+      loadVideoIntoProject(paramPath, false);
     } else if (project.clips.length === 0 && recordings.length > 0) {
       loadVideoIntoProject(recordings[0].path, false);
     }
-  }, [editorTargetPath]);
+    const unlistenOpen = listen<string>("editor-open-file", (ev) => {
+      if (ev.payload) {
+        loadVideoIntoProject(ev.payload, false);
+      }
+    });
+    return () => {
+      unlistenOpen.then((u) => u());
+    };
+  }, [mediaServerPort]);
 
   // Keep video preview synchronized when switching clips or scrubbing
   const seekToTimelineTime = async (t: number) => {

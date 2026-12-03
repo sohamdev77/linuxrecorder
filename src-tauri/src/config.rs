@@ -42,7 +42,7 @@ pub fn default_settings() -> AppSettings {
         show_notifications: true,
         default_recording_dir: default_recordings_dir(),
         default_screenshot_dir: default_screenshots_dir(),
-        theme: "graphite-cyan".to_string(),
+        theme: "dark".to_string(),
         default_mode: CaptureMode::Fullscreen,
         default_resolution: "native".to_string(),
         default_fps: 60,
@@ -60,6 +60,7 @@ pub fn default_settings() -> AppSettings {
         ffprobe_path: "ffprobe".to_string(),
         debug_logging: false,
         exclude_controller: true,
+        low_overhead_mode: true,
         shortcuts: ShortcutSettings::default(),
     }
 }

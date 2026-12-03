@@ -6,6 +6,7 @@ import type {
   AudioDeviceInfo,
   AudioLevelEvent,
   BrowserExtensionStatus,
+  CameraDeviceInfo,
   DiagnosticsReport,
   MediaMetadata,
   MonitorInfo,
@@ -14,13 +15,13 @@ import type {
   RecordingStatus,
   RegionRect,
   ScreenshotEntry,
+  ShortcutBindingStatus,
+  ShortcutSettings,
   WindowInfo,
 } from "../types";
 
 export type NavPage =
-  | "home"
-  | "recorder"
-  | "editor"
+  | "dashboard"
   | "recordings"
   | "screenshots"
   | "settings";
@@ -32,6 +33,9 @@ export interface ToastMessage {
 }
 
 const DEFAULT_CONFIG: RecordingConfig = {
+  source_kind: "only_screen",
+  camera_device: null,
+  camera_pip_position: "bottom_right",
   mode: "fullscreen",
   monitor_name: null,
   window_id: null,
@@ -76,47 +80,57 @@ const DEFAULT_CONFIG: RecordingConfig = {
 interface AppStore {
   initialized: boolean;
   activePage: NavPage;
+  theme: "dark" | "light";
   settings: AppSettings | null;
   presets: RecordingPreset[];
   diagnostics: DiagnosticsReport | null;
   monitors: MonitorInfo[];
+  cameras: CameraDeviceInfo[];
   windows: WindowInfo[];
   audioDevices: AudioDeviceInfo[];
   audioLevel: AudioLevelEvent;
+  shortcutStatuses: ShortcutBindingStatus[];
   browserExt: BrowserExtensionStatus;
   recordingConfig: RecordingConfig;
   recordingStatus: RecordingStatus;
+  lastFinishedRecording: MediaMetadata | null;
   recordings: MediaMetadata[];
   screenshots: ScreenshotEntry[];
   mediaServerPort: number;
-  editorTargetPath: string | null;
   toasts: ToastMessage[];
 
   init: () => Promise<void>;
   setPage: (page: NavPage) => void;
+  toggleTheme: () => Promise<void>;
+  clearFinishedRecording: () => void;
   showToast: (kind: ToastMessage["kind"], message: string) => void;
   dismissToast: (id: number) => void;
   refreshDevices: () => Promise<void>;
   refreshDiagnostics: () => Promise<void>;
   refreshLibrary: () => Promise<void>;
   updateSettings: (settings: AppSettings) => Promise<void>;
+  applyShortcuts: (shortcuts: ShortcutSettings) => Promise<ShortcutBindingStatus[]>;
+  resetShortcuts: () => Promise<void>;
   saveCustomPreset: (preset: RecordingPreset) => Promise<void>;
   deleteCustomPreset: (id: string) => Promise<void>;
   applyPreset: (preset: RecordingPreset) => void;
   patchRecordingConfig: (patch: Partial<RecordingConfig>) => void;
-  openInEditor: (path: string) => void;
+  openInEditor: (path: string | null) => Promise<void>;
 }
 
 export const useAppStore = create<AppStore>((set, get) => ({
   initialized: false,
-  activePage: "home",
+  activePage: "dashboard",
+  theme: "dark",
   settings: null,
   presets: [],
   diagnostics: null,
   monitors: [],
+  cameras: [],
   windows: [],
   audioDevices: [],
   audioLevel: { rms_db: -60, peak_db: -60, normalized: 0, clipping: false },
+  shortcutStatuses: [],
   browserExt: {
     connected: false,
     ws_port: 47821,
@@ -141,10 +155,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     error: null,
     controller_exclusion_note: null,
   },
+  lastFinishedRecording: null,
   recordings: [],
   screenshots: [],
   mediaServerPort: 0,
-  editorTargetPath: null,
   toasts: [],
 
   showToast: (kind, message) => {
@@ -160,24 +174,41 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   setPage: (page) => set({ activePage: page }),
 
+  clearFinishedRecording: () => set({ lastFinishedRecording: null }),
+
+  toggleTheme: async () => {
+    const next = get().theme === "dark" ? "light" : "dark";
+    set({ theme: next });
+    const s = get().settings;
+    if (s) {
+      const updated = { ...s, theme: next };
+      await api.updateSettings(updated).catch(() => {});
+      set({ settings: updated });
+    }
+  },
+
   init: async () => {
     if (get().initialized) return;
     try {
-      const [settings, presets, port, recStatus, extStatus] = await Promise.all([
-        api.getSettings(),
-        api.getPresets(),
-        api.getMediaServerPort(),
-        api.getRecordingStatus(),
-        api.getBrowserExtensionStatus(),
-      ]);
+      const [settings, presets, port, recStatus, extStatus, scStatuses] =
+        await Promise.all([
+          api.getSettings(),
+          api.getPresets(),
+          api.getMediaServerPort(),
+          api.getRecordingStatus(),
+          api.getBrowserExtensionStatus(),
+          api.getShortcutStatuses(),
+        ]);
 
       set({
         initialized: true,
         settings,
+        theme: settings.theme === "light" ? "light" : "dark",
         presets,
         mediaServerPort: port,
         recordingStatus: recStatus,
         browserExt: extStatus,
+        shortcutStatuses: scStatuses,
         recordingConfig: {
           ...DEFAULT_CONFIG,
           mode: settings.default_mode,
@@ -201,15 +232,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
         },
       });
 
-      // Listeners for real-time backend telemetry
       listen<RecordingStatus>("recording-status", (ev) => {
         set({ recordingStatus: ev.payload });
       });
       listen<string>("recording-error", (ev) => {
         get().showToast("error", ev.payload);
       });
+      // IMPORTANT: NEVER auto-open the editor or library when recording finishes.
+      // Store completion metadata to render an unobtrusive completion notification with explicit actions.
       listen<MediaMetadata>("recording-finished", (ev) => {
-        get().showToast("success", `Saved recording: ${ev.payload.filename}`);
+        set({ lastFinishedRecording: ev.payload });
         get().refreshLibrary();
       });
       listen<AudioLevelEvent>("audio-level", (ev) => {
@@ -234,23 +266,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
         }
       });
 
-      await Promise.all([
-        get().refreshDevices(),
-        get().refreshDiagnostics(),
-        get().refreshLibrary(),
-      ]);
+      await get().refreshDevices();
     } catch (e) {
       get().showToast("error", `Initialization error: ${String(e)}`);
     }
   },
 
   refreshDevices: async () => {
-    const [monitors, windows, audioDevices, browserExt] = await Promise.all([
-      api.getMonitors(),
-      api.getWindows(),
-      api.getAudioDevices(),
-      api.getBrowserExtensionStatus(),
-    ]);
+    const [monitors, cameras, windows, audioDevices, browserExt] =
+      await Promise.all([
+        api.getMonitors(),
+        api.getCameras(),
+        api.getWindows(),
+        api.getAudioDevices(),
+        api.getBrowserExtensionStatus(),
+      ]);
     set((s) => {
       const primaryMon = monitors.find((m) => m.is_primary) || monitors[0];
       const defMic =
@@ -261,12 +291,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
         audioDevices.find((d) => d.kind === "system_monitor");
       return {
         monitors,
+        cameras,
         windows,
         audioDevices,
         browserExt,
         recordingConfig: {
           ...s.recordingConfig,
           monitor_name: s.recordingConfig.monitor_name || primaryMon?.name || null,
+          camera_device: s.recordingConfig.camera_device || cameras[0]?.path || null,
           audio: {
             ...s.recordingConfig.audio,
             mic_device: s.recordingConfig.audio.mic_device || defMic?.id || null,
@@ -294,6 +326,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const saved = await api.updateSettings(settings);
     set((s) => ({
       settings: saved,
+      theme: saved.theme === "light" ? "light" : "dark",
       recordingConfig: {
         ...s.recordingConfig,
         output_dir: saved.default_recording_dir,
@@ -301,6 +334,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
       },
     }));
     get().showToast("success", "Settings saved");
+  },
+
+  applyShortcuts: async (shortcuts) => {
+    const statuses = await api.applyShortcuts(shortcuts);
+    set((s) => ({
+      shortcutStatuses: statuses,
+      settings: s.settings ? { ...s.settings, shortcuts } : s.settings,
+    }));
+    get().showToast("success", "Keyboard shortcuts updated");
+    return statuses;
+  },
+
+  resetShortcuts: async () => {
+    const [defaults, statuses] = await api.resetShortcuts();
+    set((s) => ({
+      shortcutStatuses: statuses,
+      settings: s.settings ? { ...s.settings, shortcuts: defaults } : s.settings,
+    }));
+    get().showToast("info", "Shortcuts reset to defaults");
   },
 
   saveCustomPreset: async (preset) => {
@@ -350,8 +402,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       recordingConfig: { ...s.recordingConfig, ...patch },
     })),
 
-  openInEditor: (path) => {
-    set({ editorTargetPath: path, activePage: "editor" });
+  openInEditor: async (path) => {
+    await api.openEditorWindow(path);
   },
 }));
-

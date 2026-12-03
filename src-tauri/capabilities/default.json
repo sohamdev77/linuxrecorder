@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for Linux Recorder main, controller, and region-selector windows",
-  "windows": ["main", "controller", "region-selector"],
+  "windows": ["main", "controller", "region-selector", "editor"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

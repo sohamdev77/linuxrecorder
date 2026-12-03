@@ -196,6 +196,70 @@ pub fn list_monitors() -> Vec<MonitorInfo> {
     }]
 }
 
+pub fn list_cameras(ffmpeg_path: &str) -> Vec<CameraDeviceInfo> {
+    let mut cameras = Vec::new();
+    let Ok(entries) = fs::read_dir("/sys/class/video4linux") else {
+        return cameras;
+    };
+    let mut dev_dirs: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+    dev_dirs.sort_by_key(|e| e.file_name());
+
+    for entry in dev_dirs {
+        let dir_name = entry.file_name().to_string_lossy().to_string();
+        if !dir_name.starts_with("video") {
+            continue;
+        }
+        let sys_path = entry.path();
+        let index = fs::read_to_string(sys_path.join("index"))
+            .unwrap_or_default()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(0);
+        if index != 0 {
+            continue;
+        }
+        let dev_path = format!("/dev/{dir_name}");
+        if !Path::new(&dev_path).exists() {
+            continue;
+        }
+        let name = fs::read_to_string(sys_path.join("name"))
+            .unwrap_or_else(|_| dir_name.clone())
+            .trim()
+            .to_string();
+
+        // Probe real V4L2 capture formats via ffmpeg
+        let probe = Command::new(ffmpeg_path)
+            .args(["-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", &dev_path])
+            .output();
+
+        let mut max_res = "1280x720".to_string();
+        let mut capture_capable = false;
+        if let Ok(out) = probe {
+            let txt = String::from_utf8_lossy(&out.stderr);
+            for line in txt.lines() {
+                if line.contains("Raw") || line.contains("Compressed") {
+                    capture_capable = true;
+                    if line.contains("1920x1080") {
+                        max_res = "1920x1080".to_string();
+                    } else if line.contains("1280x720") {
+                        max_res = "1280x720".to_string();
+                    }
+                }
+            }
+        }
+        if capture_capable {
+            cameras.push(CameraDeviceInfo {
+                id: dev_path.clone(),
+                path: dev_path,
+                name,
+                max_resolution: max_res,
+            });
+        }
+    }
+
+    cameras
+}
+
 fn is_browser_class(cls: &str, title: &str) -> bool {
     let lc = cls.to_lowercase();
     let lt = title.to_lowercase();

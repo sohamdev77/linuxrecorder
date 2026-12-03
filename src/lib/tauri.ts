@@ -4,6 +4,7 @@ import type {
   AudioDeviceInfo,
   AudioLevelEvent,
   BrowserExtensionStatus,
+  CameraDeviceInfo,
   CaptureMode,
   DiagnosticsReport,
   EditorExportOptions,
@@ -15,6 +16,8 @@ import type {
   RecordingStatus,
   RegionRect,
   ScreenshotEntry,
+  ShortcutBindingStatus,
+  ShortcutSettings,
   WindowInfo,
 } from "../types";
 
@@ -30,6 +33,13 @@ export const api = {
 
   getDiagnostics: () => invoke<DiagnosticsReport>("get_diagnostics"),
   getMonitors: () => invoke<MonitorInfo[]>("get_monitors"),
+  getCameras: () => invoke<CameraDeviceInfo[]>("get_cameras"),
+  getShortcutStatuses: () =>
+    invoke<ShortcutBindingStatus[]>("get_shortcut_statuses"),
+  applyShortcuts: (shortcuts: ShortcutSettings) =>
+    invoke<ShortcutBindingStatus[]>("apply_shortcuts", { shortcuts }),
+  resetShortcuts: () =>
+    invoke<[ShortcutSettings, ShortcutBindingStatus[]]>("reset_shortcuts"),
   getWindows: () => invoke<WindowInfo[]>("get_windows"),
   getAudioDevices: () => invoke<AudioDeviceInfo[]>("get_audio_devices"),
 
@@ -91,7 +101,10 @@ export const api = {
     invoke<MediaMetadata>("transcode_recording", { sourcePath, options }),
 
   openFloatingController: () => invoke<void>("open_floating_controller"),
+  toggleFloatingController: () => invoke<boolean>("toggle_floating_controller"),
   closeFloatingController: () => invoke<void>("close_floating_controller"),
+  openEditorWindow: (path: string | null) =>
+    invoke<void>("open_editor_window", { path }),
   openRegionSelector: (purpose: string) =>
     invoke<void>("open_region_selector", { purpose }),
   submitRegionSelection: (region: RegionRect, purpose: string) =>

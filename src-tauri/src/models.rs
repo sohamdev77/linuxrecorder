@@ -10,6 +10,20 @@ pub enum DisplayServer {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum SourceTargetKind {
+    OnlyScreen,
+    ScreenCamera,
+    OnlyCamera,
+}
+
+impl Default for SourceTargetKind {
+    fn default() -> Self {
+        Self::OnlyScreen
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum CaptureMode {
     Fullscreen,
     Window,
@@ -169,6 +183,12 @@ impl Default for GifOptions {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordingConfig {
+    #[serde(default)]
+    pub source_kind: SourceTargetKind,
+    #[serde(default)]
+    pub camera_device: Option<String>,
+    #[serde(default = "default_pip_pos")]
+    pub camera_pip_position: String,
     pub mode: CaptureMode,
     pub monitor_name: Option<String>,
     pub window_id: Option<String>,
@@ -187,6 +207,18 @@ pub struct RecordingConfig {
     pub exclude_controller: bool,
     pub output_dir: String,
     pub filename_prefix: String,
+}
+
+fn default_pip_pos() -> String {
+    "bottom_right".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraDeviceInfo {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub max_resolution: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -358,21 +390,33 @@ pub struct PresetValues {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShortcutSettings {
-    pub start_stop: String,
+    pub toggle_controller: String,
+    pub start_recording: String,
     pub pause_resume: String,
-    pub screenshot_fullscreen: String,
-    pub screenshot_region: String,
+    pub stop_recording: String,
+    pub take_screenshot: String,
 }
 
 impl Default for ShortcutSettings {
     fn default() -> Self {
         Self {
-            start_stop: "Ctrl+Shift+R".to_string(),
+            toggle_controller: "Ctrl+Shift+R".to_string(),
+            start_recording: "Ctrl+Shift+Enter".to_string(),
             pause_resume: "Ctrl+Shift+P".to_string(),
-            screenshot_fullscreen: "Ctrl+Shift+S".to_string(),
-            screenshot_region: "Ctrl+Shift+A".to_string(),
+            stop_recording: "Ctrl+Shift+S".to_string(),
+            take_screenshot: "Ctrl+Shift+4".to_string(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShortcutBindingStatus {
+    pub id: String,
+    pub label: String,
+    pub shortcut: String,
+    pub registered: bool,
+    pub backend: String,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -400,7 +444,13 @@ pub struct AppSettings {
     pub ffprobe_path: String,
     pub debug_logging: bool,
     pub exclude_controller: bool,
+    #[serde(default = "default_true")]
+    pub low_overhead_mode: bool,
     pub shortcuts: ShortcutSettings,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 // --- Video Editor Models ---

@@ -1,4 +1,5 @@
 use linux_recorder_lib::audio::{list_audio_devices, verify_audio_source};
+use linux_recorder_lib::capture::list_cameras;
 use linux_recorder_lib::config::builtin_presets;
 use linux_recorder_lib::editor::{
     ensure_preview_playable, export_editor_project_with_progress, extract_audio_track,
@@ -10,6 +11,7 @@ use linux_recorder_lib::encoding::{
 };
 use linux_recorder_lib::library::{delete_file, list_recordings, rename_file};
 use linux_recorder_lib::models::*;
+use linux_recorder_lib::shortcuts::validate_shortcuts;
 use linux_recorder_lib::system::collect_diagnostics;
 use std::fs;
 use std::process::Command;
@@ -350,6 +352,27 @@ fn test_builtin_presets_complete() {
         "Low File Size",
     ] {
         assert!(names.contains(&expected), "Missing preset: {expected}");
+    }
+}
+
+#[test]
+fn test_shortcut_validation_and_camera_enumeration() {
+    // Valid defaults
+    let mut sc = ShortcutSettings::default();
+    assert!(validate_shortcuts(&sc).is_ok());
+
+    // Duplicate conflict detection
+    sc.stop_recording = sc.pause_resume.clone();
+    assert!(validate_shortcuts(&sc).is_err());
+
+    // Invalid shortcut detection
+    sc.stop_recording = "NotARealKey+++".to_string();
+    assert!(validate_shortcuts(&sc).is_err());
+
+    // Camera discovery runs cleanly without panicking
+    let cams = list_cameras("ffmpeg");
+    for c in &cams {
+        assert!(c.path.starts_with("/dev/video"));
     }
 }
 

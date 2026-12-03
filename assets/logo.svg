@@ -1,22 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#171b24" />
-      <stop offset="100%" stop-color="#0b0d12" />
-    </linearGradient>
-    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22d3ee" />
-      <stop offset="100%" stop-color="#3b82f6" />
-    </linearGradient>
-    <radialGradient id="recGrad" cx="40%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#fb7185" />
-      <stop offset="100%" stop-color="#e11d48" />
-    </radialGradient>
-  </defs>
-  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="#262c3a" stroke-width="8" />
-  <rect x="88" y="120" width="336" height="240" rx="34" fill="none" stroke="url(#accentGrad)" stroke-width="22" />
-  <circle cx="256" cy="240" r="56" fill="url(#recGrad)" />
-  <circle cx="256" cy="240" r="82" fill="none" stroke="url(#accentGrad)" stroke-width="8" stroke-opacity="0.45" />
-  <rect x="196" y="388" width="120" height="16" rx="8" fill="url(#accentGrad)" opacity="0.85" />
+  <!-- Original Linux Recorder Geometric Screen-Aperture Mark -->
+  <rect x="28" y="28" width="456" height="456" rx="96" fill="#111622" stroke="#283548" stroke-width="12" />
+  <!-- Viewfinder screen frame corners -->
+  <path d="M112 192 V132 A20 20 0 0 1 132 112 H192" fill="none" stroke="#38BDF8" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M320 112 H380 A20 20 0 0 1 400 132 V192" fill="none" stroke="#38BDF8" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M400 320 V380 A20 20 0 0 1 380 400 H320" fill="none" stroke="#38BDF8" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M192 400 H132 A20 20 0 0 1 112 380 V320" fill="none" stroke="#38BDF8" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Outer precision ring -->
+  <rect x="148" y="148" width="216" height="216" rx="48" fill="#192233" stroke="#475569" stroke-width="10" />
+  <!-- Crisp recording core -->
+  <circle cx="256" cy="256" r="58" fill="#EF4444" />
+  <circle cx="256" cy="256" r="20" fill="#FCA5A5" />
 </svg>
-

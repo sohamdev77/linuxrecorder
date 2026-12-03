@@ -26,7 +26,7 @@ thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 dirs = "5"
-ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "screenshot"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "screenshot", "global_shortcuts"] }
 zbus = "5"
 x11rb = { version = "0.14", features = ["randr", "xfixes", "allow-unsafe-code"] }
 tokio-tungstenite = "0.26"

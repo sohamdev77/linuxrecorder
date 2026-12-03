@@ -50,6 +50,9 @@ export function ControllerOverlay() {
   const handleStartFromSettings = async () => {
     const settings = await api.getSettings();
     await api.startRecording({
+      source_kind: "only_screen",
+      camera_device: null,
+      camera_pip_position: "bottom_right",
       mode: settings.default_mode,
       monitor_name: null,
       window_id: null,

@@ -1,5 +1,5 @@
 use crate::audio::{list_audio_devices, verify_audio_source};
-use crate::capture::{open_wayland_screencast_session, ActivePortalCapture, BrowserTabHub};
+use crate::capture::{list_cameras, open_wayland_screencast_session, ActivePortalCapture, BrowserTabHub};
 use crate::config::cache_dir;
 use crate::encoding::{
     build_audio_codec_args, build_container_mux_args, build_encoder_args, convert_to_gif,
@@ -33,6 +33,7 @@ struct RecordingSession {
     temp_dir: PathBuf,
     final_output_path: PathBuf,
     portal: Option<ActivePortalCapture>,
+    camera_path_resolved: Option<String>,
     active: Option<ActiveSegmentProcesses>,
     accumulated_ms: u64,
     segment_started_at: Option<Instant>,
@@ -49,6 +50,7 @@ pub struct RecordingManager {
     session: Arc<Mutex<Option<RecordingSession>>>,
     restore_token: Arc<Mutex<Option<String>>>,
     browser_hub: Arc<BrowserTabHub>,
+    wake_notify: Arc<tokio::sync::Notify>,
     app: AppHandle,
 }
 
@@ -58,25 +60,32 @@ impl RecordingManager {
             session: Arc::new(Mutex::new(None)),
             restore_token: Arc::new(Mutex::new(None)),
             browser_hub,
+            wake_notify: Arc::new(tokio::sync::Notify::new()),
             app,
         });
 
-        // Background ticker: emits recording-status every 250ms while active and detects unexpected exits
+        // Zero-idle-overhead watcher: sleeps completely until a recording starts,
+        // then ticks at 500ms for timer & unexpected-exit monitoring.
         let mgr_clone = mgr.clone();
         tauri::async_runtime::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_millis(250)).await;
-                mgr_clone.tick().await;
+                mgr_clone.wake_notify.notified().await;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    if !mgr_clone.tick().await {
+                        break;
+                    }
+                }
             }
         });
 
         mgr
     }
 
-    async fn tick(&self) {
+    async fn tick(&self) -> bool {
         let mut guard = self.session.lock().await;
         let Some(sess) = guard.as_mut() else {
-            return;
+            return false;
         };
 
         if sess.state == RecordingState::Recording {
@@ -106,6 +115,7 @@ impl RecordingManager {
 
         let status = build_status(sess);
         let _ = self.app.emit("recording-status", status);
+        true
     }
 
     pub async fn get_status(&self) -> RecordingStatus {
@@ -233,10 +243,30 @@ impl RecordingManager {
             None
         };
 
+        let camera_path_resolved = if config.source_kind != SourceTargetKind::OnlyScreen {
+            let cams = list_cameras(ffmpeg_path);
+            let cam = config
+                .camera_device
+                .clone()
+                .filter(|s| !s.is_empty())
+                .or_else(|| cams.first().map(|c| c.path.clone()));
+            if cam.is_none() {
+                return Err(anyhow!(
+                    "Camera capture was selected, but no V4L2 camera device was detected."
+                ));
+            }
+            cam
+        } else {
+            None
+        };
+
         let display_server = detect_display_server();
         let mut portal: Option<ActivePortalCapture> = None;
 
-        if config.mode != CaptureMode::BrowserTab && display_server == DisplayServer::Wayland {
+        if config.source_kind != SourceTargetKind::OnlyCamera
+            && config.mode != CaptureMode::BrowserTab
+            && display_server == DisplayServer::Wayland
+        {
             let prev_token = self.restore_token.lock().await.clone();
             let cap = open_wayland_screencast_session(
                 &config.mode,
@@ -251,7 +281,11 @@ impl RecordingManager {
         }
 
         // Apply controller exclusion strategy BEFORE starting capture so controller never enters frame 1
-        let exclusion_note = self.apply_controller_exclusion(&config);
+        let exclusion_note = if config.source_kind == SourceTargetKind::OnlyCamera {
+            None
+        } else {
+            self.apply_controller_exclusion(&config)
+        };
 
         let mut sess = RecordingSession {
             id: session_id,
@@ -260,6 +294,7 @@ impl RecordingManager {
             temp_dir,
             final_output_path,
             portal,
+            camera_path_resolved,
             active: None,
             accumulated_ms: 0,
             segment_started_at: None,
@@ -278,6 +313,7 @@ impl RecordingManager {
 
         let status = build_status(&sess);
         *self.session.lock().await = Some(sess);
+        self.wake_notify.notify_one();
         let _ = self.app.emit("recording-status", status.clone());
         Ok(status)
     }
@@ -341,7 +377,26 @@ impl RecordingManager {
         let mut gst_child: Option<Child> = None;
         let mut gst_stdout: Option<Stdio> = None;
 
-        if let Some(portal) = sess.portal.as_ref() {
+        if sess.config.source_kind == SourceTargetKind::OnlyCamera {
+            let cam_path = sess
+                .camera_path_resolved
+                .as_ref()
+                .ok_or_else(|| anyhow!("No camera device resolved"))?;
+            args.extend([
+                "-use_wallclock_as_timestamps".into(),
+                "1".into(),
+                "-thread_queue_size".into(),
+                "512".into(),
+                "-f".into(),
+                "v4l2".into(),
+                "-framerate".into(),
+                sess.config.fps.clamp(15, 60).min(30).to_string(),
+                "-video_size".into(),
+                "1280x720".into(),
+                "-i".into(),
+                cam_path.clone(),
+            ]);
+        } else if let Some(portal) = sess.portal.as_ref() {
             let node_id = portal.node_id;
             let raw_fd = portal.fd.as_raw_fd();
             let fps = sess.config.fps.clamp(10, 120);
@@ -445,7 +500,31 @@ impl RecordingManager {
             }
         }
 
+        // Optional PiP Camera input when Screen + Camera is selected
+        let has_pip_cam = sess.config.source_kind == SourceTargetKind::ScreenCamera;
+        if has_pip_cam {
+            let cam_path = sess
+                .camera_path_resolved
+                .as_ref()
+                .ok_or_else(|| anyhow!("No camera device resolved for Screen + Camera"))?;
+            args.extend([
+                "-use_wallclock_as_timestamps".into(),
+                "1".into(),
+                "-thread_queue_size".into(),
+                "512".into(),
+                "-f".into(),
+                "v4l2".into(),
+                "-framerate".into(),
+                "30".into(),
+                "-video_size".into(),
+                "640x480".into(),
+                "-i".into(),
+                cam_path.clone(),
+            ]);
+        }
+
         // Audio inputs
+        let audio_base_idx = if has_pip_cam { 2 } else { 1 };
         let mut audio_inputs: Vec<(String, f32, bool)> = Vec::new(); // (pulse_dev, volume, is_mic)
         if let Some(mic) = &sess.mic_device_resolved {
             audio_inputs.push((mic.clone(), sess.config.audio.mic_gain.clamp(0.0, 4.0), true));
@@ -469,7 +548,7 @@ impl RecordingManager {
 
         // Video filter chain
         let mut vf_parts: Vec<String> = Vec::new();
-        if sess.portal.is_some() && sess.config.mode == CaptureMode::Region {
+        if sess.portal.is_some() && sess.config.mode == CaptureMode::Region && sess.config.source_kind != SourceTargetKind::OnlyCamera {
             if let Some(r) = &sess.config.region {
                 let w = r.width.max(16) - (r.width.max(16) % 2);
                 let h = r.height.max(16) - (r.height.max(16) % 2);
@@ -481,54 +560,123 @@ impl RecordingManager {
         } else {
             vf_parts.push("scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string());
         }
-        if let Some(suffix) = hw_vf_suffix {
-            vf_parts.push(suffix);
-        }
-        if !vf_parts.is_empty() {
-            args.extend(["-vf".into(), vf_parts.join(",")]);
-        }
 
-        // Audio filter / mapping
-        if audio_inputs.is_empty() {
-            args.extend(["-map".into(), "0:v".into(), "-an".into()]);
-        } else if audio_inputs.len() == 1 {
-            let vol = audio_inputs[0].1;
-            args.extend([
-                "-map".into(),
-                "0:v".into(),
-                "-map".into(),
-                "1:a".into(),
-                "-af".into(),
-                format!("aresample=async=1:first_pts=0,volume={vol:.2}"),
-            ]);
-        } else if sess.effective_audio_mode == AudioTrackMode::SeparateTracks {
-            let mic_vol = audio_inputs[0].1;
-            let sys_vol = audio_inputs[1].1;
-            args.extend([
-                "-filter_complex".into(),
-                format!(
-                    "[1:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a_mic];[2:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a_sys]"
-                ),
-                "-map".into(),
-                "0:v".into(),
-                "-map".into(),
-                "[a_mic]".into(),
-                "-map".into(),
-                "[a_sys]".into(),
-            ]);
+        if has_pip_cam {
+            let pip_xy = match sess.config.camera_pip_position.as_str() {
+                "top_left" => "24:24",
+                "top_right" => "W-w-24:24",
+                "bottom_left" => "24:H-h-24",
+                _ => "W-w-24:H-h-24",
+            };
+            let bg_chain = vf_parts.join(",");
+            let hw_suf = hw_vf_suffix.map(|s| format!(",{s}")).unwrap_or_default();
+            let mut fc = format!(
+                "[0:v]{bg_chain}[bg];[1:v]scale=320:-1[cam];[bg][cam]overlay={pip_xy}:shortest=1{hw_suf}[vout]"
+            );
+            if audio_inputs.is_empty() {
+                args.extend(["-filter_complex".into(), fc, "-map".into(), "[vout]".into(), "-an".into()]);
+            } else if audio_inputs.len() == 1 {
+                let vol = audio_inputs[0].1;
+                fc.push_str(&format!(
+                    ";[{audio_base_idx}:a]aresample=async=1:first_pts=0,volume={vol:.2}[aout]"
+                ));
+                args.extend([
+                    "-filter_complex".into(),
+                    fc,
+                    "-map".into(),
+                    "[vout]".into(),
+                    "-map".into(),
+                    "[aout]".into(),
+                ]);
+            } else if sess.effective_audio_mode == AudioTrackMode::SeparateTracks {
+                let mic_vol = audio_inputs[0].1;
+                let sys_vol = audio_inputs[1].1;
+                let idx1 = audio_base_idx;
+                let idx2 = audio_base_idx + 1;
+                fc.push_str(&format!(
+                    ";[{idx1}:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a_mic];[{idx2}:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a_sys]"
+                ));
+                args.extend([
+                    "-filter_complex".into(),
+                    fc,
+                    "-map".into(),
+                    "[vout]".into(),
+                    "-map".into(),
+                    "[a_mic]".into(),
+                    "-map".into(),
+                    "[a_sys]".into(),
+                ]);
+            } else {
+                let mic_vol = audio_inputs[0].1;
+                let sys_vol = audio_inputs[1].1;
+                let idx1 = audio_base_idx;
+                let idx2 = audio_base_idx + 1;
+                fc.push_str(&format!(
+                    ";[{idx1}:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a1];[{idx2}:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a2];[a1][a2]amix=inputs=2:duration=longest:dropout_transition=0[aout]"
+                ));
+                args.extend([
+                    "-filter_complex".into(),
+                    fc,
+                    "-map".into(),
+                    "[vout]".into(),
+                    "-map".into(),
+                    "[aout]".into(),
+                ]);
+            }
         } else {
-            let mic_vol = audio_inputs[0].1;
-            let sys_vol = audio_inputs[1].1;
-            args.extend([
-                "-filter_complex".into(),
-                format!(
-                    "[1:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a1];[2:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a2];[a1][a2]amix=inputs=2:duration=longest:dropout_transition=0[aout]"
-                ),
-                "-map".into(),
-                "0:v".into(),
-                "-map".into(),
-                "[aout]".into(),
-            ]);
+            if let Some(suffix) = hw_vf_suffix {
+                vf_parts.push(suffix);
+            }
+            if !vf_parts.is_empty() {
+                args.extend(["-vf".into(), vf_parts.join(",")]);
+            }
+
+            // Audio filter / mapping
+            if audio_inputs.is_empty() {
+                args.extend(["-map".into(), "0:v".into(), "-an".into()]);
+            } else if audio_inputs.len() == 1 {
+                let vol = audio_inputs[0].1;
+                args.extend([
+                    "-map".into(),
+                    "0:v".into(),
+                    "-map".into(),
+                    format!("{audio_base_idx}:a"),
+                    "-af".into(),
+                    format!("aresample=async=1:first_pts=0,volume={vol:.2}"),
+                ]);
+            } else if sess.effective_audio_mode == AudioTrackMode::SeparateTracks {
+                let mic_vol = audio_inputs[0].1;
+                let sys_vol = audio_inputs[1].1;
+                let idx1 = audio_base_idx;
+                let idx2 = audio_base_idx + 1;
+                args.extend([
+                    "-filter_complex".into(),
+                    format!(
+                        "[{idx1}:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a_mic];[{idx2}:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a_sys]"
+                    ),
+                    "-map".into(),
+                    "0:v".into(),
+                    "-map".into(),
+                    "[a_mic]".into(),
+                    "-map".into(),
+                    "[a_sys]".into(),
+                ]);
+            } else {
+                let mic_vol = audio_inputs[0].1;
+                let sys_vol = audio_inputs[1].1;
+                let idx1 = audio_base_idx;
+                let idx2 = audio_base_idx + 1;
+                args.extend([
+                    "-filter_complex".into(),
+                    format!(
+                        "[{idx1}:a]aresample=async=1:first_pts=0,volume={mic_vol:.2}[a1];[{idx2}:a]aresample=async=1:first_pts=0,volume={sys_vol:.2}[a2];[a1][a2]amix=inputs=2:duration=longest:dropout_transition=0[aout]"
+                    ),
+                    "-map".into(),
+                    "0:v".into(),
+                    "-map".into(),
+                    "[aout]".into(),
+                ]);
+            }
         }
 
         args.extend(video_enc_args);

@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "Linux Recorder",
-        "width": 1320,
-        "height": 840,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "width": 860,
+        "height": 780,
+        "minWidth": 660,
+        "minHeight": 640,
         "resizable": true,
         "fullscreen": false,
         "backgroundColor": "#0e1015"

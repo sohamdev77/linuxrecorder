@@ -1,5 +1,7 @@
 export type DisplayServer = "wayland" | "x11" | "unknown";
 
+export type SourceTargetKind = "only_screen" | "screen_camera" | "only_camera";
+
 export type CaptureMode =
   | "fullscreen"
   | "window"
@@ -66,6 +68,9 @@ export interface GifOptions {
 }
 
 export interface RecordingConfig {
+  source_kind: SourceTargetKind;
+  camera_device: string | null;
+  camera_pip_position: string;
   mode: CaptureMode;
   monitor_name: string | null;
   window_id: string | null;
@@ -84,6 +89,13 @@ export interface RecordingConfig {
   exclude_controller: boolean;
   output_dir: string;
   filename_prefix: string;
+}
+
+export interface CameraDeviceInfo {
+  id: string;
+  path: string;
+  name: string;
+  max_resolution: string;
 }
 
 export interface MonitorInfo {
@@ -231,10 +243,20 @@ export interface RecordingPreset {
 }
 
 export interface ShortcutSettings {
-  start_stop: string;
+  toggle_controller: string;
+  start_recording: string;
   pause_resume: string;
-  screenshot_fullscreen: string;
-  screenshot_region: string;
+  stop_recording: string;
+  take_screenshot: string;
+}
+
+export interface ShortcutBindingStatus {
+  id: string;
+  label: string;
+  shortcut: string;
+  registered: boolean;
+  backend: string;
+  note: string;
 }
 
 export interface AppSettings {
@@ -261,6 +283,7 @@ export interface AppSettings {
   ffprobe_path: string;
   debug_logging: boolean;
   exclude_controller: boolean;
+  low_overhead_mode: boolean;
   shortcuts: ShortcutSettings;
 }
 
