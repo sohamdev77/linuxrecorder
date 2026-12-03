@@ -1,0 +1,35 @@
+[package]
+name = "linux-recorder"
+version = "1.0.0"
+description = "Professional native Linux screen recording and video editing application"
+authors = ["Soham Dev <sohamdev77>"]
+license = "MIT"
+repository = "https://github.com/sohamdev77/linuxrecorder"
+edition = "2021"
+
+[lib]
+name = "linux_recorder_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+thiserror = "2"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+dirs = "5"
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "screenshot"] }
+zbus = "5"
+x11rb = { version = "0.14", features = ["randr", "xfixes", "allow-unsafe-code"] }
+tokio-tungstenite = "0.26"
+futures-util = "0.3"
+libc = "0.2"
+urlencoding = "2"

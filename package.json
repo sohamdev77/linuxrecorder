@@ -1,0 +1,47 @@
+{
+  "name": "linux-recorder",
+  "version": "1.0.0",
+  "description": "Professional native-feeling Linux screen recording and video editing application",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sohamdev77/linuxrecorder.git"
+  },
+  "keywords": [
+    "linux",
+    "screen-recorder",
+    "wayland",
+    "pipewire",
+    "x11",
+    "ffmpeg",
+    "video-editor",
+    "tauri"
+  ],
+  "author": "Soham Dev <sohamdev77>",
+  "license": "MIT",
+  "dependencies": {
+    "@tauri-apps/api": "^2.10.1",
+    "@tauri-apps/plugin-dialog": "^2.7.0",
+    "lucide-react": "^1.38.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "zustand": "^5.0.12"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.2",
+    "@tauri-apps/cli": "^2.10.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.14",
+    "@vitejs/plugin-react": "^6.0.1",
+    "tailwindcss": "^4.2.2",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.5"
+  }
+}

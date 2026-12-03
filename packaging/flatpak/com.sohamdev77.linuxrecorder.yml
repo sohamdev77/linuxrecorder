@@ -1,0 +1,37 @@
+app-id: com.sohamdev77.linuxrecorder
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: linux-recorder
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --filesystem=xdg-videos:create
+  - --filesystem=xdg-pictures:create
+  - --filesystem=xdg-pipewire
+  - --device=dri
+  - --talk-name=org.freedesktop.portal.ScreenCast
+  - --talk-name=org.freedesktop.portal.Screenshot
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: linux-recorder
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+    build-commands:
+      - npm ci --offline
+      - npm run build
+      - cargo build --manifest-path src-tauri/Cargo.toml --release
+      - install -Dm755 src-tauri/target/release/linux-recorder /app/bin/linux-recorder
+      - install -Dm644 packaging/linux-recorder.desktop /app/share/applications/com.sohamdev77.linuxrecorder.desktop
+      - install -Dm644 assets/icon-512.png /app/share/icons/hicolor/512x512/apps/com.sohamdev77.linuxrecorder.png
+    sources:
+      - type: dir
+        path: ../..
+

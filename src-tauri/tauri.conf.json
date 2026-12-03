@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Linux Recorder",
+  "version": "1.0.0",
+  "identifier": "com.sohamdev77.linuxrecorder",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Linux Recorder",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "resizable": true,
+        "fullscreen": false,
+        "backgroundColor": "#0e1015"
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$HOME/**", "/tmp/**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "category": "Video",
+    "shortDescription": "Professional Linux screen recorder and video editor",
+    "longDescription": "Linux Recorder is an all-in-one screen recording and non-destructive video editing application for Linux supporting Wayland (PipeWire + XDG Desktop Portal), X11, multi-track audio, browser tab capture, and FFmpeg hardware-accelerated export.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "ffmpeg",
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libpipewire-0.3-0",
+          "libpulse0",
+          "xdg-desktop-portal"
+        ],
+        "section": "video"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}
+
